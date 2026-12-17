@@ -300,6 +300,36 @@ class OttaiDeletedReadingsTests {
     }
 
     @Test
+    fun aCounterThatWentOnMapsNothingThroughAProvisionalStartJournaledSinceItsActivation() {
+        val activation = start + 40 * minute
+        // A second activation 8 minutes later moves the provisional start; cgm-info can move it
+        // hours earlier.
+        for (provisional in listOf(activation + 8 * minute, activation - 120 * minute)) {
+            val journal = OttaiDatingJournal().apply { for (n in 0..39) note(n, start + n * minute) }
+            assertTrue(journal.noteActivation(activation))
+            assertFalse(journal.noteActivation(activation + 8 * minute))
+            // A hole retry dates 30 from the provisional start before the first live record; a
+            // live read the anchor dated 3 s off the counter's start is journaled too.
+            journal.note(30, provisional + 30 * minute + 20_000L)
+            journal.note(40, start + 40 * minute + 3_000L)
+            // The marks outlive a restart of the app.
+            val restored = OttaiDatingJournal.parse(journal.serialize())
+            // The counter went on: the provisional start goes, the counter's own stay.
+            assertTrue(restored.settleActivation(41, start + 41 * minute + 4_000L))
+            assertNull(restored.dataNoOf(provisional + 30 * minute + 20_000L))
+            assertEquals(30, restored.dataNoOf(start + 30 * minute))
+            assertEquals(40, restored.dataNoOf(start + 40 * minute + 3_000L))
+            // Settled, nothing is marked any more.
+            assertFalse(restored.serialize().contains(":A"))
+        }
+        // A start marked without a pending activation (a tampered journal) is an ordinary one.
+        val tampered = OttaiDatingJournal.parse("${start - 3_600_000L}:0:9:A")
+        assertTrue(tampered.noteActivation(activation))
+        assertTrue(tampered.settleActivation(41, start + 41 * minute + 4_000L))
+        assertEquals(5, tampered.dataNoOf(start - 3_600_000L + 5 * minute))
+    }
+
+    @Test
     fun anActivationIsSettledByTheFirstLiveRecordEvenAfterARestartOfTheApp() {
         val activation = start + 25 * minute
         val journal = { OttaiDatingJournal().apply { for (n in 0..20) note(n, start + n * minute) } }
