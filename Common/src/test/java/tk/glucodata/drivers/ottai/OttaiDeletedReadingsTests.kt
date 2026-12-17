@@ -266,9 +266,11 @@ class OttaiDeletedReadingsTests {
         // A hole retry before the first live record dates 30..34 from the provisional start.
         val provisional = System.currentTimeMillis()
         stored += store(provisional, 30..34)
-        // The counter went on: its first live record (past the activation's warmup however it is
-        // judged) settles the activation, and the rows the provisional start dated hold no record.
-        val live = ((provisional - old) / minute).toInt() + 11
+        // The counter went on: its first live record settles the activation, and the rows the
+        // provisional start dated hold no record. (It comes past the activation's warmup however it
+        // is judged, and after those rows: without the clock-step change, which drops a display
+        // mark in the future, a live record dated before a stored history row is not stored.)
+        val live = ((provisional - old) / minute).toInt() + 40
         storeLive(old, live)
         assertFalse((get("datingJournal") as OttaiDatingJournal).activationPending())
         streaming(old)
