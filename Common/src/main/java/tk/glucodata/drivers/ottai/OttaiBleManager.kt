@@ -4060,8 +4060,12 @@ class OttaiBleManager(
         val toPersist = readings.filter { it.persist }
             .let { if (live) it else OttaiDeletedHistory.withoutDeleted(id, datingJournal, it) { reading -> reading.dataNo } }
         val journal = datingJournal
-        if (toPersist.fold(false) { changed, reading -> journal.note(reading.dataNo, reading.sampleMs) || changed }) {
-            Applic.app?.let { OttaiRegistry.saveDatingJournal(it, id, journal.serialize()) }
+        // Live and history store on different threads: note and save as one step, so the later
+        // save never writes the older snapshot.
+        synchronized(journal) {
+            if (toPersist.fold(false) { changed, reading -> journal.note(reading.dataNo, reading.sampleMs) || changed }) {
+                Applic.app?.let { OttaiRegistry.saveDatingJournal(it, id, journal.serialize()) }
+            }
         }
         if (toPersist.isEmpty()) {
             // History stored this sample first, so its live copy writes nothing, but Health Connect
@@ -4691,9 +4695,13 @@ class OttaiBleManager(
         roomBackfillChecked = false
         historyDiffRetryPending = true
         clearPendingHistoryRange()
+        // The counter restarts with the new activation, so the old starts would map earlier rows
+        // and deletions onto the new records.
+        datingJournal = OttaiDatingJournal()
         val id = SerialNumber.orEmpty()
         val ctx = Applic.app
         if (ctx != null && id.isNotBlank()) {
+            OttaiRegistry.saveDatingJournal(ctx, id, "")
             OttaiRegistry.setActivationAttempted(ctx, id, true)
             OttaiRegistry.saveActiveTimeMs(ctx, id, 0L)
             OttaiRegistry.saveProvisionalActiveTime(ctx, id, now)
