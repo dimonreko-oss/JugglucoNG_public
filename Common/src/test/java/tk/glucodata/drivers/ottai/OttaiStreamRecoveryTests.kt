@@ -464,6 +464,26 @@ class OttaiStreamRecoveryTests {
     }
 
     @Test
+    fun historyWaitsWithoutSpendingAttemptsWhileAClockStepAnchorIsOnProbation() {
+        streaming()
+        holes() += OttaiBleManager.HistoryHole(100, 130, 0)
+        // A clock step moved the anchor with a seed's lag; two fresh frames have yet to check it.
+        set("laggedStepFramesLeft", 2)
+        val window = inFlight(100, 130).apply { mark((100 until 130).toList(), OttaiBleManager.RECORD_DEFERRED) }
+
+        invoke("settleHistoryWindow", window)
+        assertEquals(listOf(OttaiBleManager.HistoryHole(100, 130, 0)), holes())
+        invoke("retryNextHistoryHole")
+        assertTrue(OttaiRecoveryGatt.requests.isEmpty())
+        assertTrue(get("holeRetryAwaitsJudgement") as Boolean)
+
+        set("laggedStepFramesLeft", 0)
+        invoke("resumeDeferredHoleRetry")
+        invoke("retryNextHistoryHole")
+        assertEquals(listOf(100 to 30), OttaiRecoveryGatt.requests)
+    }
+
+    @Test
     fun aDeferralTheDriverCouldHaveJudgedStillSpendsAnAttempt() {
         // Method and activation start are both known, so nothing excuses these records: the
         // attempt cap must still bound how often they are asked for.

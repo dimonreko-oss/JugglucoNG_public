@@ -4387,6 +4387,9 @@ class OttaiBleManager(
         clockStepReanchor.noteAnchorClock(step.clockOffsetMs)
     }
 
+    /** The anchor a clock step moved with a seed's lag is still on probation (moveAnchorByClockStep). */
+    private fun historyAwaitsArrivalCheck(): Boolean = laggedStepFramesLeft > 0
+
     /**
      * Lower the stream start once two consecutive accepted live frames show it dates records
      * after they arrive (OttaiArrivalStartCorrection). Runs after the frame has passed every
@@ -5395,7 +5398,7 @@ class OttaiBleManager(
         // waits for exactly that (canJudgeHistory). If it already can, these records had their
         // chance and are charged like missing ones, so the attempt cap bounds the retries
         // whatever left them unjudged, and a deferred hole can never be refetched forever.
-        if (canJudgeHistory()) {
+        if (canJudgeHistory() && !historyAwaitsArrivalCheck()) {
             noteHoleFailures(runs.missing + runs.deferred)
         } else {
             deferHistoryHoles(runs.deferred)
@@ -5436,10 +5439,7 @@ class OttaiBleManager(
      * failing that, from the activation start, but only from a trusted one (hasTrustedHistoryStart).
      */
     private fun canJudgeHistory(): Boolean =
-        materials.method.isNotBlank() && hasTrustedHistoryStart() && !historyAwaitsArrivalCheck()
-
-    /** The anchor a clock step moved with a seed's lag is still on probation (moveAnchorByClockStep). */
-    private fun historyAwaitsArrivalCheck(): Boolean = laggedStepFramesLeft > 0
+        materials.method.isNotBlank() && hasTrustedHistoryStart()
 
     /**
      * Whether history can be dated: a stream anchor, or a start that is confirmed or this
@@ -5491,10 +5491,10 @@ class OttaiBleManager(
         // records existed, were known to be missing, and were never asked for.
         if (stop || phase != Phase.STREAMING || sessionKeyHex.isBlank() || commandStatus < 3) return
         if (historyWindow != null || pendingHistoryReason != null) return // never preempt a live chain
-        if (!canJudgeHistory()) {
+        if (!canJudgeHistory() || historyAwaitsArrivalCheck()) {
             // Whatever came back would be deferred again. Stand down until a live reading is
             // accepted (resumeDeferredHoleRetry) rather than fetching or polling meanwhile.
-            if (!holeRetryAwaitsJudgement) Log.i(TAG, "hole retry waits: no method or time anchor to judge history")
+            if (!holeRetryAwaitsJudgement) Log.i(TAG, "hole retry waits: history cannot be judged or dated yet")
             holeRetryAwaitsJudgement = true
             return
         }

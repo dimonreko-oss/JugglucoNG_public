@@ -269,12 +269,12 @@ class OttaiClockStepManagerTests {
         emit(103, start + 103 * minute + 4_000L + step, step)
         // Moved with the seed's lag: dated now, a history record would land in the next one's minute.
         assertEquals(start + step + 50_000L, get("streamStartTimeMs"))
-        assertFalse(invoke("canJudgeHistory") as Boolean)
+        assertTrue(invoke("historyAwaitsArrivalCheck") as Boolean)
         assertEquals(0L, invoke("resolveSampleTimeMs", reading(90), false, 0L))
         // The next fresh frame lets the arrival correction take the lag back; history is dated again.
         emit(104, start + 104 * minute + 4_000L + step, step)
         assertEquals(start + step + 4_000L, get("streamStartTimeMs"))
-        assertTrue(invoke("canJudgeHistory") as Boolean)
+        assertFalse(invoke("historyAwaitsArrivalCheck") as Boolean)
         assertEquals(start + step + 4_000L + 90 * minute, invoke("resolveSampleTimeMs", reading(90), false, 0L))
     }
 
@@ -288,11 +288,11 @@ class OttaiClockStepManagerTests {
         val arrival = start + 103 * minute + 4_000L + 3_600_000L
         emit(103, arrival, step)
         assertEquals(arrival - 103 * minute, get("streamStartTimeMs"))
-        assertFalse(invoke("canJudgeHistory") as Boolean)
+        assertTrue(invoke("historyAwaitsArrivalCheck") as Boolean)
         // The anchor was right: the next fresh frame leaves it, and ends the wait.
         emit(104, start + 104 * minute + 4_000L + 3_600_000L, step)
         assertEquals(arrival - 103 * minute, get("streamStartTimeMs"))
-        assertTrue(invoke("canJudgeHistory") as Boolean)
+        assertFalse(invoke("historyAwaitsArrivalCheck") as Boolean)
     }
 
     @Test
