@@ -263,8 +263,9 @@ class OttaiDeletedReadingsTests {
         val rows = storedEarlier(old, 0 until 40)
         stored = rows.filterIndexed { n, _ -> n !in 30..34 }.toLongArray()
         invoke("markActivationCommandSent")
-        // A hole retry before the first live record dates 30..34 from the provisional start.
-        val provisional = System.currentTimeMillis()
+        // A hole retry before the first live record dates 30..34 from the provisional start (half a
+        // minute off the old start's grid, so only the journal can map those rows).
+        val provisional = (System.currentTimeMillis() / minute) * minute + 30_000L
         stored += store(provisional, 30..34)
         // The counter went on: its first live record settles the activation, and the rows the
         // provisional start dated hold no record. (It comes past the activation's warmup however it
@@ -276,6 +277,26 @@ class OttaiDeletedReadingsTests {
         streaming(old)
         invoke("requestRoomBackfillAfterLive", live + 1, -1, true)
         assertEquals(30, OttaiRecoveryGatt.requests.firstOrNull()?.first)
+    }
+
+    @Test
+    fun aCounterThatWentOnKeepsAStartAPhoneClockSetBackLeftAfterTheActivation() {
+        // Records 10..19 dated before the phone clock was set back an hour, 20..39 after it.
+        val step = 3_600_000L
+        val journal = OttaiDatingJournal().apply {
+            for (n in 10..19) note(n, start + n * minute)
+            for (n in 20..39) note(n, start - step + n * minute)
+        }
+        // Activated at record 40 on the stepped clock, which puts the old clock's start after it.
+        val activation = start - step + 40 * minute + 30_000L
+        assertTrue(journal.noteActivation(activation))
+        // A hole retry meanwhile dates 25 from the provisional start (the activation time).
+        journal.note(25, activation + 25 * minute + 20_000L)
+        // The counter went on: the provisional start goes, both of its own starts stay.
+        assertTrue(journal.settleActivation(41, start - step + 41 * minute + 4_000L))
+        assertEquals(12, journal.dataNoOf(start + 12 * minute))
+        assertEquals(25, journal.dataNoOf(start - step + 25 * minute))
+        assertNull(journal.dataNoOf(activation + 25 * minute + 20_000L))
     }
 
     @Test
