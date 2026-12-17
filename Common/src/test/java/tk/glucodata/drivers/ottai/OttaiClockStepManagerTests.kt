@@ -261,14 +261,15 @@ class OttaiClockStepManagerTests {
 
     @Test
     fun historyAfterAStepFromALateSeedWaitsForTheArrivalCorrection() {
-        // The first live frame was a poll read 50 s after its record: the sensor's time seeds it.
-        emit(100, start + 100 * minute + 50_000L)
+        // The first live frame was a poll read 64 s after its record: the sensor's time seeds it.
+        // (A notify's start then lies a minute earlier, so only the arrival correction can fix it.)
+        emit(100, start + 100 * minute + 64_000L)
         emit(101, start + 101 * minute + 4_000L)
         val step = 3_600_000L
         emit(102, start + 102 * minute + 4_000L + step, step)
         emit(103, start + 103 * minute + 4_000L + step, step)
         // Moved with the seed's lag: dated now, a history record would land in the next one's minute.
-        assertEquals(start + step + 50_000L, get("streamStartTimeMs"))
+        assertEquals(start + step + 64_000L, get("streamStartTimeMs"))
         assertTrue(invoke("historyAwaitsArrivalCheck") as Boolean)
         assertEquals(0L, invoke("resolveSampleTimeMs", reading(90), false, 0L))
         // The next notify takes the lag back; the one after it agrees, and history is dated again.
