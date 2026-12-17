@@ -53,12 +53,14 @@ internal object OttaiClockStep {
         /**
          * A live record off the anchor by the clock step [stepMs]; [confirmed] once two counters
          * agree. [seedLagMs] of it is the lag of the record that set the anchor, not clock.
+         * [heldFromDataNo] is the first record the step has held off the anchor.
          */
-        class Step(val stepMs: Long, val confirmed: Boolean, val seedLagMs: Long)
+        class Step(val stepMs: Long, val confirmed: Boolean, val seedLagMs: Long, val heldFromDataNo: Int)
 
         private var pendingStartMs = 0L
         private var pendingDataNo = -1
         private var pendingReceivedAtMs = 0L
+        private var heldFromDataNo = -1
         // Wall-clock offset (wall clock minus elapsedRealtime) at which the anchor dates a record
         // at its arrival, plus the network-time nudges since; unknown until an anchor is set.
         private var anchorClockOffsetMs = Long.MIN_VALUE
@@ -77,6 +79,7 @@ internal object OttaiClockStep {
             anchorClockOffsetMs = clockOffsetMs - lagMs
             lastOnAnchorOffsetMs = clockOffsetMs
             seedLagMs = lagMs
+            heldFromDataNo = -1
         }
 
         /**
@@ -108,14 +111,14 @@ internal object OttaiClockStep {
             val agrees = stepped && pendingDataNo in 0 until dataNo &&
                 receivedAtMs - pendingReceivedAtMs in 1..MAX_PENDING_AGE_MS &&
                 abs(impliedStartMs - pendingStartMs) <= RECORD_INTERVAL_MS
-            if (agrees) {
-                clear()
-                return Step(stepMs!!, confirmed = true, seedLagMs)
-            }
+            // A confirming record stays the candidate too: refused, its move is dropped, and the
+            // next stepped record confirms at once instead of starting over.
             pendingStartMs = impliedStartMs
             pendingDataNo = dataNo
             pendingReceivedAtMs = receivedAtMs
-            return if (stepped) Step(stepMs!!, confirmed = false, seedLagMs) else null
+            if (!stepped) return null
+            if (heldFromDataNo < 0) heldFromDataNo = dataNo
+            return Step(stepMs!!, confirmed = agrees, seedLagMs, heldFromDataNo)
         }
 
         @Synchronized
@@ -123,6 +126,7 @@ internal object OttaiClockStep {
             pendingStartMs = 0L
             pendingDataNo = -1
             pendingReceivedAtMs = 0L
+            heldFromDataNo = -1
         }
     }
 }

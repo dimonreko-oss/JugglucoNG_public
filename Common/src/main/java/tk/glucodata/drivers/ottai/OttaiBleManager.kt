@@ -1352,7 +1352,9 @@ class OttaiBleManager(
     @Volatile private var datingJournal = OttaiDatingJournal()
     // A confirmed clock step found while dating a live record; the anchor moves only once that
     // record has passed every gate, so a refused one leaves no trace.
-    private class ClockStepMove(val dataNo: Int, val sampleMs: Long, val clockOffsetMs: Long, val receivedAtMs: Long, val seedLagMs: Long)
+    private class ClockStepMove(
+        val dataNo: Int, val sampleMs: Long, val clockOffsetMs: Long, val receivedAtMs: Long, val seedLagMs: Long, val heldFromDataNo: Int,
+    )
     @Volatile private var lastBleActivityAtMs = 0L
     // When the sensor last pushed a decodable live frame on its own. Unreadable notifications
     // must leave the safety-net poll running so a larger live read can repair the record width.
@@ -3298,14 +3300,15 @@ class OttaiBleManager(
     }
 
     /**
-     * Start instant the warmup countdown shown to the user is allowed to trust — deliberately
-     * narrower than [effectiveActiveTimeMs]. Withholding itself goes by the record's counter
-     * ([OttaiConstants.isWarmupRecord]).
+     * Start instant that may be trusted before a live anchor exists — deliberately narrower than
+     * [effectiveActiveTimeMs]. It drives the warmup countdown shown to the user, and through
+     * [hasTrustedHistoryStart] whether history may be dated and the initial backfill run.
+     * Withholding warmup readings goes by the record's counter ([OttaiConstants.isWarmupRecord]).
      *
      * It refuses provisionalActiveTimeMs and streamStartTimeMs because both can be derived from
      * the cgm-info 0x0477 sliding window, which for a sensor the vendor app activated days ago
-     * always reads "just now"; warming up on those would blank ten minutes of good readings on
-     * every fresh connect. The fallback is the instant this session itself wrote the activation
+     * always reads "just now"; history dated from those lands hours or days off. The fallback is
+     * the instant this session itself wrote the activation
      * command, which is the only trustworthy start available in the first ~80 s after our own
      * activation — materials.activeTimeMs is not confirmed until the live anchor corroborates it
      * (on the 2026-07-29 run the command went out at 17:18:15 and the start was confirmed at
@@ -3721,7 +3724,8 @@ class OttaiBleManager(
         repairAheadLastDataNoIfNeeded(r.record.dataNo, live)
         val advancesDataNo = r.record.dataNo > lastDataNo
         var clockStep: ClockStepMove? = null
-        var sampleMs = resolveSampleTimeMs(r, live, receivedAtMs) { clockStep = it }
+        var stepHeld = false
+        var sampleMs = resolveSampleTimeMs(r, live, receivedAtMs, { clockStep = it }) { stepHeld = true }
         if (sampleMs <= 0L) {
             Log.w(TAG, "no active-time anchor — skipping emit dataNo=${r.record.dataNo}")
             return null
@@ -3781,6 +3785,13 @@ class OttaiBleManager(
             mmol, mgdl, r.record.rawCurrent, r.record.temperatureC, (receivedAtMs - sampleMs) / 1000L))
         val shouldPersist = !live ||
             (freshLiveSample && sampleMs > currentDecision.previousDisplayedHighWaterMs)
+        if (live && advancesDataNo && !freshLiveSample && !stepHeld && batchIndex == batch.lastIndex) {
+            // Too late to be dated from its arrival, so not stored here: history stores it at its
+            // anchored date. (The live gap covers the older records of its frame; a record a clock
+            // step holds back waits for the move.)
+            addHistoryHole(r.record.dataNo, r.record.dataNo + 1)
+            scheduleHoleRetry()
+        }
         return EmittedReading(
             sampleMs = sampleMs,
             mgdl = mgdl,
@@ -4271,6 +4282,7 @@ class OttaiBleManager(
         live: Boolean,
         receivedAtMs: Long,
         onClockStep: ((ClockStepMove) -> Unit)? = null,
+        onStepHeld: (() -> Unit)? = null,
     ): Long {
         if (live) {
             synchronized(acceptedLiveSampleTimes) { acceptedLiveSampleTimes[r.record.dataNo] }
@@ -4287,9 +4299,10 @@ class OttaiBleManager(
                     "after a ${step.stepMs / 1000L}s clock step")
                 // Moved by the step alone, a record delivered late keeps its own time.
                 val sampleMs = anchoredMs + step.stepMs
-                onClockStep?.invoke(ClockStepMove(r.record.dataNo, sampleMs, clockOffsetMs, receivedAtMs, step.seedLagMs))
+                onClockStep?.invoke(ClockStepMove(r.record.dataNo, sampleMs, clockOffsetMs, receivedAtMs, step.seedLagMs, step.heldFromDataNo))
                 return minOf(sampleMs, receivedAtMs)
             }
+            if (step != null) onStepHeld?.invoke()
             // Stepped back, the record goes where the step puts it: its arrival can be later than
             // the next record's time once the anchor has moved.
             if (step != null && step.stepMs < 0L) return minOf(anchoredMs + step.stepMs, receivedAtMs)
@@ -4351,6 +4364,13 @@ class OttaiBleManager(
         arrivalStartCorrection.allowFurther(step.seedLagMs)
         // The anchor keeps its phase against the clock, now the stepped one.
         clockStepReanchor.noteAnchorClock(step.clockOffsetMs)
+        // The records the step held back were dated on the old clock and not stored, or were
+        // refused: history reads them again on the moved anchor. Warmup records it would refuse.
+        val heldFrom = (step.heldFromDataNo until step.dataNo).firstOrNull { it >= 0 && !OttaiConstants.isWarmupRecord(it) }
+        if (heldFrom != null) {
+            addHistoryHole(heldFrom, step.dataNo)
+            scheduleHoleRetry()
+        }
     }
 
     /**
