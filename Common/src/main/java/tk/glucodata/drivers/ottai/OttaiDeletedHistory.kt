@@ -62,12 +62,13 @@ internal class OttaiDatingJournal private constructor(
 
     /**
      * An activation was written at [atMs]. Its counter may start over or go on; the first live record
-     * stored after it tells ([settleActivation]), and until then every start stays. True when that
-     * changed the journal.
+     * stored after it tells ([settleActivation]), and until then every start stays. An earlier
+     * activation not settled yet is kept: a counter restarted at either one dates its start after
+     * it. True when that changed the journal.
      */
     @Synchronized
     fun noteActivation(atMs: Long): Boolean {
-        if (atMs <= 0L || atMs == activationMs || epochs.isEmpty()) return false
+        if (atMs <= 0L || activationMs > 0L || epochs.isEmpty()) return false
         activationMs = atMs
         return true
     }

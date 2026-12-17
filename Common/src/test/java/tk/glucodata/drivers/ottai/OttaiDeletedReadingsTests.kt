@@ -228,6 +228,11 @@ class OttaiDeletedReadingsTests {
         // Counted from the old start: it went on.
         assertTrue(counting.settleActivation(26, start + 26 * minute + 4_000L))
         assertEquals(12, counting.dataNoOf(start + 12 * minute))
+        // Activated again during warmup (the second one left the counter going): the restart at the
+        // first still shows.
+        val twice = journal().apply { assertTrue(noteActivation(activation)); assertFalse(noteActivation(activation + 8 * minute)) }
+        assertTrue(twice.settleActivation(10, activation + 10 * minute + 20_000L))
+        assertNull(twice.dataNoOf(start + 12 * minute))
         // Even a session as short as warmup allows (its first record stored, then activated again)
         // started long enough before the activation to tell it from a restart.
         val short = OttaiDatingJournal().apply { note(10, start + 10 * minute); assertTrue(noteActivation(start + 11 * minute)) }
