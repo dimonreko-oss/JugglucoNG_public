@@ -5,6 +5,7 @@ import android.content.Context
 import java.lang.reflect.Proxy
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -188,10 +189,39 @@ class OttaiDeletedReadingsTests {
         store(start, 10..14)
         deleted = longArrayOf(start + 12 * minute)
         invoke("markActivationCommandSent")
-        assertTrue(OttaiRegistry.loadDatingJournal(RuntimeEnvironment.getApplication(), sensor).isNullOrEmpty())
-        // The counter restarted 70 minutes later: record 12 of this activation is a new reading.
+        // The counter restarted 70 minutes later, as its first live record shows: record 12 of this
+        // activation is a new reading.
         val restarted = start + 70 * minute
-        assertEquals((10..14).map { restarted + it * minute }, store(restarted, 10..14))
+        storeLive(restarted, 10)
+        assertEquals((11..14).map { restarted + it * minute }, store(restarted, 11..14))
+    }
+
+    @Test
+    fun anActivationOnASensorThatCountsOnKeepsItsDeletions() {
+        store(start, 10..14)
+        deleted = longArrayOf(start + 12 * minute)
+        invoke("markActivationCommandSent")
+        // The marker outlives a restart of the app.
+        assertTrue(OttaiRegistry.loadDatingJournal(RuntimeEnvironment.getApplication(), sensor).orEmpty().startsWith("A;"))
+        // A history chunk of the old records, stored after the activation was written, tells nothing.
+        store(start, 13..14)
+        // The counter went on; the anchor moved a little.
+        val moved = start + 3_000L
+        storeLive(moved, 15)
+        assertEquals(listOf(10, 11, 13, 14).map { moved + it * minute }, store(moved, 10..14))
+    }
+
+    @Test
+    fun anActivationIsSettledByTheFirstLiveRecordEvenAfterARestartOfTheApp() {
+        val journal = { OttaiDatingJournal().apply { for (n in 0..20) note(n, start + n * minute) } }
+        val restarted = OttaiDatingJournal.parse(journal().apply { assertTrue(noteActivation()) }.serialize())
+        assertTrue(restarted.settleActivation(5))
+        assertNull(restarted.dataNoOf(start + 12 * minute))
+        val counting = OttaiDatingJournal.parse(journal().apply { noteActivation() }.serialize())
+        assertTrue(counting.settleActivation(21))
+        assertEquals(12, counting.dataNoOf(start + 12 * minute))
+        // Settled once; a later live record changes nothing.
+        assertFalse(counting.settleActivation(3))
     }
 
     @Test
@@ -237,6 +267,15 @@ class OttaiDeletedReadingsTests {
         val history = dataNos.map { n -> invoke("emitReading", reading(n), false, 0L, listOf(reading(n)), 0, false)!! }
         invoke("storeDecodedReadings", history, false)
         return submitted.toList()
+    }
+
+    /** Live record [n], on time against [anchorMs]. */
+    private fun storeLive(anchorMs: Long, n: Int) {
+        set("streamStartTimeMs", anchorMs)
+        set("streamStartReliable", true)
+        set("lastDataNo", n - 1)
+        val live = invoke("emitReading", reading(n), true, anchorMs + n * minute + 4_000L, listOf(reading(n)), 0, false)!!
+        invoke("storeDecodedReadings", listOf(live), true)
     }
 
     /** Rows stored for [dataNos] in an earlier session that dated them from [anchorMs]. */

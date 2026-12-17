@@ -52,10 +52,38 @@ internal object OttaiDeletedHistory {
  * start, to the second, or not at all. Starts within a second of each other share one entry, so
  * arrival jitter and the anchor's small corrections do not crowd out older sessions.
  */
-internal class OttaiDatingJournal private constructor(private val epochs: ArrayList<Epoch>) {
+internal class OttaiDatingJournal private constructor(
+    private val epochs: ArrayList<Epoch>,
+    private var activationPending: Boolean,
+) {
     private class Epoch(val startMs: Long, var fromDataNo: Int, var toDataNo: Int)
 
-    constructor() : this(ArrayList())
+    constructor() : this(ArrayList(), false)
+
+    /**
+     * An activation was written. Its counter may start over or go on; the first live record stored
+     * after it tells ([settleActivation]), and until then every start stays. True when that changed
+     * the journal.
+     */
+    @Synchronized
+    fun noteActivation(): Boolean {
+        if (activationPending || epochs.isEmpty()) return false
+        activationPending = true
+        return true
+    }
+
+    /**
+     * [liveDataNo] is the first live record stored since an activation. Below a record already
+     * journaled, the counter started over: the earlier starts dated the old activation's records,
+     * whose numbers the new ones reuse, so they go. True when that changed the journal.
+     */
+    @Synchronized
+    fun settleActivation(liveDataNo: Int): Boolean {
+        if (!activationPending) return false
+        activationPending = false
+        if (epochs.any { liveDataNo < it.toDataNo }) epochs.clear()
+        return true
+    }
 
     /** Note that record [dataNo] was stored at [sampleMs]; true when that changed the journal. */
     @Synchronized
@@ -107,17 +135,20 @@ internal class OttaiDatingJournal private constructor(private val epochs: ArrayL
     }
 
     @Synchronized
-    fun serialize(): String = epochs.joinToString(";") { "${it.startMs}:${it.fromDataNo}:${it.toDataNo}" }
+    fun serialize(): String =
+        (listOfNotNull(ACTIVATION_PENDING.takeIf { activationPending }) + epochs.map { "${it.startMs}:${it.fromDataNo}:${it.toDataNo}" })
+            .joinToString(";")
 
     companion object {
         private const val MINUTE_MS = 60_000L
         // Rows keep their time to the millisecond; a second covers a store that keeps seconds.
         private const val TOLERANCE_MS = 1_000L
         internal const val MAX_EPOCHS = 256
+        private const val ACTIVATION_PENDING = "A"
 
         /** The journal [serialize] wrote; malformed entries are dropped. */
         fun parse(raw: String?): OttaiDatingJournal = OttaiDatingJournal(
-            raw.orEmpty().split(';').mapNotNullTo(ArrayList()) { entry ->
+            raw.orEmpty().split(';').filter { it != ACTIVATION_PENDING }.mapNotNullTo(ArrayList()) { entry ->
                 val parts = entry.split(':')
                 val startMs = parts.getOrNull(0)?.toLongOrNull()
                 val from = parts.getOrNull(1)?.toIntOrNull()
@@ -125,6 +156,7 @@ internal class OttaiDatingJournal private constructor(private val epochs: ArrayL
                 if (parts.size != 3 || startMs == null || from == null || to == null || from < 0 || to < from) null
                 else Epoch(startMs, from, to)
             }.let { ArrayList(it.takeLast(MAX_EPOCHS)) },
+            activationPending = raw.orEmpty().split(';').contains(ACTIVATION_PENDING),
         )
     }
 }
