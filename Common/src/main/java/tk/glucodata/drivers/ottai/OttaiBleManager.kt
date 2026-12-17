@@ -5740,6 +5740,7 @@ class OttaiBleManager(
         )
         return when (phase) {
             Phase.IDLE -> if (hasLossStatus) loss
+                else if (bluetoothAdapterOff()) appString(R.string.status_bluetooth_off, "Bluetooth off")
                 else if (awaitingFreshActivationAdvertisement &&
                     OttaiNfc.isActivationRetryArmed(SerialNumber)
                 ) appString(
