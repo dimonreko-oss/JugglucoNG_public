@@ -3308,8 +3308,8 @@ class OttaiBleManager(
      *
      * It refuses provisionalActiveTimeMs and streamStartTimeMs because both can be derived from
      * the cgm-info 0x0477 sliding window, which for a sensor the vendor app activated days ago
-     * always reads "just now"; anything timed or dated from those is hours or days off. The fallback is
-     * the instant this session itself wrote the activation
+     * always reads "just now"; anything timed or dated from those is hours or days off. The
+     * fallback is the instant this session itself wrote the activation
      * command, which is the only trustworthy start available in the first ~80 s after our own
      * activation — materials.activeTimeMs is not confirmed until the live anchor corroborates it
      * (on the 2026-07-29 run the command went out at 17:18:15 and the start was confirmed at
