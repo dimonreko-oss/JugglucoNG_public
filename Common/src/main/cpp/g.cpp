@@ -432,12 +432,17 @@ extern "C" JNIEXPORT jlong JNICALL fromjava(streamfromSensorptr)(
   for (int i = pos; i < len; i++) {
     const ScanData *item = start + i;
     if (item->valid()) {
-      for (++i; i < len && !start[i].valid(); i++)
-        ;
       // Health Connect takes the value every other export sends: the native calibration,
       // then the user's view lane and calibration.
       const int exported = resolveExportedMgdl(sens, item, sens->shortsensorname());
       const jlong mgdL = exported > 0 ? exported : item->getmgdL();
+      // Health Connect refuses a level above 50 mmol/L, and the whole batch with it.
+      if (mgdL > 900) {
+        LOGGER("streamfromSensorptr: %lld mg/dL at %u is above Health Connect's range\n", (long long)mgdL, item->gettime());
+        continue;
+      }
+      for (++i; i < len && !start[i].valid(); i++)
+        ;
       return ((jlong)item->gettime()) | (mgdL << 32 | ((jlong)i) << 48);
     }
   }

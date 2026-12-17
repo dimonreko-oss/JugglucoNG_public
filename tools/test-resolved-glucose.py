@@ -956,6 +956,15 @@ int main() {
         env.javaOffset = -200; // a lane that resolves to nothing leaves the stored value
         storage.DoCalibrate = false;
         assert(((streamfromSensorptr(&env, nullptr, reinterpret_cast<jlong>(&source), 0) >> 32) & 0xFFFF) == 115);
+        env.javaOffset = 786; // polls 0 and 1 resolve to 901 mg/dL, past Health Connect's 50 mmol/L
+        {
+            const jlong packed = streamfromSensorptr(&env, nullptr, reinterpret_cast<jlong>(&source), 0);
+            assert((uint32_t)(packed & 0xFFFFFFFF) == start + 120);
+            assert(((packed >> 32) & 0xFFFF) == 130);
+            assert(((packed >> 48) & 0xFFFF) == 3);
+        }
+        env.javaOffset = 785; // 900 mg/dL is still exported
+        assert(((streamfromSensorptr(&env, nullptr, reinterpret_cast<jlong>(&source), 0) >> 32) & 0xFFFF) == 900);
         env.javaOffset = 15;
     }
     // Clone transports the same bytes, not a sensor-wide flag.
