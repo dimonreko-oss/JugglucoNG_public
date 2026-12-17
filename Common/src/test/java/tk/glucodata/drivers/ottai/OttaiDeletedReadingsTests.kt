@@ -141,6 +141,20 @@ class OttaiDeletedReadingsTests {
     }
 
     @Test
+    fun anEndedSensorSettlesAnActivationByItsAnchorAndDiffs() {
+        stored = storedEarlier(start, 0 until 40).toLongArray()
+        invoke("markActivationCommandSent")
+        val restarted = System.currentTimeMillis()
+        // Ended before any live record was stored: its anchor, dated after the activation, shows
+        // the counter restarted, so the old rows are not this counter's 0..39.
+        streaming(restarted)
+        set("commandStatus", 4)
+        invoke("requestRoomBackfillAfterLive", 40, -1, true)
+        assertFalse((get("datingJournal") as OttaiDatingJournal).activationPending())
+        assertEquals(0, OttaiRecoveryGatt.requests.firstOrNull()?.first)
+    }
+
+    @Test
     fun clearedHistoryIsNotDownloadedAgainAfterTheAnchorMoves() {
         deleted = storedEarlier(start + 20_000L, 0 until 22).toLongArray()
         streaming(start + 60_000L)

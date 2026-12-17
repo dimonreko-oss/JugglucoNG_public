@@ -5061,11 +5061,22 @@ class OttaiBleManager(
         }
         // From here on the diff owns recovery for this payload — see BackfillOutcome.
         if (datingJournal.activationPending()) {
-            // The journal may map the old activation's rows onto this counter's numbers until the
-            // first live record settles it; the live path diffs right after that store.
-            historyDiffRetryPending = true
-            Log.w(TAG, "history diff waits for the first live record after an activation live=$liveDataNo")
-            return BackfillOutcome(issued = false, diffOwnsRecovery = true)
+            if (commandStatus >= 4 && streamStartTimeMs > 0L) {
+                // An ended sensor stores no live record to settle it; its anchor dates the same start.
+                val journal = datingJournal
+                synchronized(journal) {
+                    if (journal.settleActivation(0, streamStartTimeMs)) {
+                        Applic.app?.let { OttaiRegistry.saveDatingJournal(it, id, journal.serialize()) }
+                    }
+                }
+                Log.i(TAG, "activation settled from the ended sensor's anchor ${streamStartTimeMs / 1000L}")
+            } else {
+                // The journal may map the old activation's rows onto this counter's numbers until
+                // the first live record settles it; the live path diffs right after that store.
+                historyDiffRetryPending = true
+                Log.w(TAG, "history diff waits for the first live record after an activation live=$liveDataNo")
+                return BackfillOutcome(issued = false, diffOwnsRecovery = true)
+            }
         }
         val startMs = streamStartTimeMs.takeIf { it > 0L } ?: run {
             historyDiffRetryPending = true
