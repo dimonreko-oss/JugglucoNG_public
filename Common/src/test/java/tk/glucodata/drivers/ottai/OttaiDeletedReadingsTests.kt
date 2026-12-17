@@ -213,7 +213,9 @@ class OttaiDeletedReadingsTests {
         // The counter starts once the activation is acknowledged.
         val restarted = System.currentTimeMillis()
         // A history chunk of the old records, stored after the activation was written, tells nothing.
-        store(start, 13..14)
+        // (Numbers this test does not read again: a record refused here would be refused again by
+        // its number and raw value, and reading(n) gives the new counter the same ones.)
+        store(start, 15..16)
         // Past warmup however it is judged (by the counter or by the clock from the activation).
         storeLive(restarted, 10)
         assertEquals((11..14).map { restarted + it * minute }, store(restarted, 11..14))
