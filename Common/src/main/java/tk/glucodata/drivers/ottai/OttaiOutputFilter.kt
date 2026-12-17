@@ -64,8 +64,12 @@ object OttaiOutputFilter {
     /** True when [records], padding left out, read as one slowly changing temperature. */
     fun isTemperatureContinuous(records: List<OttaiRecord>): Boolean {
         val maxStepC = if (records.size >= LONG_FRAME_SLOTS) MAX_LONG_FRAME_TEMPERATURE_STEP_C else MAX_TEMPERATURE_STEP_C
-        return records.size >= 2 && records.zipWithNext().all { (a, b) -> abs(a.temperatureC - b.temperatureC) <= maxStepC }
+        return records.size >= 2 && records.zipWithNext().all { (a, b) -> withinTemperatureStep(a.temperatureC, b.temperatureC, maxStepC) }
     }
+
+    /** [a] and [b], sent in hundredths of a degree, differ by at most [maxStepC] (compared in hundredths, not doubles). */
+    fun withinTemperatureStep(a: Double, b: Double, maxStepC: Double): Boolean =
+        Math.round(abs(a - b) * 100.0) <= Math.round(maxStepC * 100.0)
 
     /**
      * True when a history frame is almost certainly decoded at the wrong record width.

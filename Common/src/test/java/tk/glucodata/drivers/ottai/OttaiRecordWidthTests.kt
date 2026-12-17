@@ -271,6 +271,10 @@ class OttaiRecordWidthTests {
         notify(nineByteNotify(front + 10, raw = 12_000, centi = 1_400))
         notify(nineByteNotify(front + 20, raw = 12_000, centi = 905))
         assertEquals(front + 9, get("lastDataNo"))
+        // Exactly 3 C below the only framed record in reach is still a continuation (9.05 - 6.05
+        // is more than 3.0 in doubles).
+        notify(nineByteNotify(front + 14, raw = 12_000, centi = 605))
+        assertEquals(front + 14, get("lastDataNo"))
     }
 
     @Test

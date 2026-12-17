@@ -3430,7 +3430,7 @@ class OttaiBleManager(
             only == null -> OttaiOutputFilter.isTemperatureContinuous(slots)
             else -> framedTemperatures.entries.any { (dataNo, celsius) ->
                 abs(only.dataNo - dataNo) in 1..FRAMED_TEMPERATURE_MAX_GAP &&
-                    abs(only.temperatureC - celsius) <= OttaiOutputFilter.MAX_TEMPERATURE_STEP_C
+                    OttaiOutputFilter.withinTemperatureStep(only.temperatureC, celsius, OttaiOutputFilter.MAX_TEMPERATURE_STEP_C)
             }
         }
         if (shown) slots.forEach { framedTemperatures[it.dataNo] = it.temperatureC }
