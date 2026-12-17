@@ -4387,21 +4387,21 @@ class OttaiBleManager(
     /** Move the anchor by the clock step [step] was dated with, once its record is accepted. */
     private fun moveAnchorByClockStep(step: ClockStepMove) {
         Log.w(TAG, "re-anchoring after a phone clock step at live dataNo=${step.dataNo}")
+        // The moved anchor keeps any lag the old one had: a seed lag the step took for clock, or
+        // the delay of the live frame that seeded it, which nothing measured. Whether it has any
+        // shows only once records come on time: until then history dated from it could land in
+        // the next record's minute (or, the other way, the last), and its start is no activation.
+        laggedStepNotifiesLeft = 2
+        laggedStepFramesLeft = CLOCK_STEP_PROBATION_FRAMES
         seedStreamTimeAnchor(step.dataNo, step.sampleMs, "clock-step", reliable = true, step.receivedAtMs)
         // A seed lag that was a late delivery, not the clock, made the move that much too far;
         // the arrival correction may take it back once records come on time.
         arrivalStartCorrection.allowFurther(step.seedLagMs)
-        // Which it was shows only then: until it does, history dated from this anchor could land
-        // in the next record's minute (or, the other way, the last).
-        if (step.seedLagMs > 0L) {
-            laggedStepNotifiesLeft = 2
-            laggedStepFramesLeft = CLOCK_STEP_PROBATION_FRAMES
-        }
         // The anchor keeps its phase against the clock, now the stepped one.
         clockStepReanchor.noteAnchorClock(step.clockOffsetMs)
     }
 
-    /** The anchor a clock step moved with a seed's lag is still on probation (moveAnchorByClockStep). */
+    /** The anchor a clock step moved is still on probation (moveAnchorByClockStep). */
     private fun historyAwaitsArrivalCheck(): Boolean = laggedStepNotifiesLeft > 0
 
     /**
@@ -4481,7 +4481,8 @@ class OttaiBleManager(
             // A live-dataNo-derived start estimates activation. Persist it as the authoritative
             // activeTime so the setup wizard / exported JSON recognise an already-activated sensor
             // (instead of offering "start warmup") on the next add or import.
-            if (reliable) offerConfirmedActiveTime(start, dataNo)
+            // On a clock step's probation the anchor may carry a lag: each frame's arrival offers the start.
+            if (reliable && !historyAwaitsArrivalCheck()) offerConfirmedActiveTime(start, dataNo)
             if (effectiveActiveTimeMs() <= 0L) ensureNativePresenceShell("stream-anchor-$reason")
         }
         return sampleMs

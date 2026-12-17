@@ -129,7 +129,14 @@ class OttaiUntrustedStartTests {
         assertTrue(bool(live(2_882, arrival, provisional, step)!!, "publishCurrent"))
         val moved = arrival - 2_882 * minute
         assertEquals(moved, get("streamStartTimeMs"))
-        // The start is confirmed on the new clock, and history is dated from the moved anchor.
+        // Nothing has shown yet that the moved anchor carries no delay: no start is confirmed from
+        // it, and history waits.
+        assertEquals(0L, (get("materials") as OttaiRegistry.DeviceMaterials).activeTimeMs)
+        assertEquals(0L, invoke("resolveSampleTimeMs", reading(100), false, 0L))
+        // Two notifies on time show it: the start is confirmed on the new clock, and history is
+        // dated from the moved anchor.
+        live(2_883, trueStart + 2_883 * minute + 4_000L + step, provisional, step, notify = true)
+        live(2_884, trueStart + 2_884 * minute + 4_000L + step, provisional, step, notify = true)
         assertEquals(moved, (get("materials") as OttaiRegistry.DeviceMaterials).activeTimeMs)
         assertEquals(moved + 100 * minute, invoke("resolveSampleTimeMs", reading(100), false, 0L))
     }
@@ -138,7 +145,7 @@ class OttaiUntrustedStartTests {
     private var lastWallMs = 0L
 
     /** A live frame arriving at [arrivalMs] after the phone clock was stepped by [stepMs]. */
-    private fun live(n: Int, arrivalMs: Long, activeTimeMs: Long, stepMs: Long = 0L): Any? {
+    private fun live(n: Int, arrivalMs: Long, activeTimeMs: Long, stepMs: Long = 0L, notify: Boolean = false): Any? {
         val wallMs = arrivalMs - stepMs
         if (lastWallMs > 0L) {
             assertTrue("elapsedRealtime cannot go back", wallMs >= lastWallMs)
@@ -146,7 +153,7 @@ class OttaiUntrustedStartTests {
         }
         lastWallMs = wallMs
         val r = OttaiReading(OttaiRecord(n, 0, n * 60, 13_411, 33.8, ByteArray(12)), 7.2, activeTimeMs + n * minute, true)
-        return invoke("emitReading", r, true, arrivalMs, listOf(r), 0, false)
+        return invoke("emitReading", r, true, arrivalMs, listOf(r), 0, notify)
     }
 
     private fun bool(emitted: Any, name: String) = emitted.javaClass.getDeclaredField(name).apply { isAccessible = true }.getBoolean(emitted)
