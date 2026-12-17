@@ -4074,7 +4074,7 @@ class OttaiBleManager(
         // save never writes the older snapshot.
         synchronized(journal) {
             // After an activation, the first live record stored shows whether its counter started over.
-            val settled = live && toPersist.isNotEmpty() && journal.settleActivation(toPersist.minOf { it.dataNo })
+            val settled = live && toPersist.firstOrNull()?.let { journal.settleActivation(it.dataNo, it.sampleMs) } == true
             if (toPersist.fold(settled) { changed, reading -> journal.note(reading.dataNo, reading.sampleMs) || changed }) {
                 Applic.app?.let { OttaiRegistry.saveDatingJournal(it, id, journal.serialize()) }
             }
@@ -4723,7 +4723,7 @@ class OttaiBleManager(
         // Whether the counter starts over shows only in the first live record after this.
         val journal = datingJournal
         synchronized(journal) {
-            if (journal.noteActivation() && ctx != null && id.isNotBlank()) OttaiRegistry.saveDatingJournal(ctx, id, journal.serialize())
+            if (journal.noteActivation(now) && ctx != null && id.isNotBlank()) OttaiRegistry.saveDatingJournal(ctx, id, journal.serialize())
         }
         if (ctx != null && id.isNotBlank()) {
             OttaiRegistry.setActivationAttempted(ctx, id, true)

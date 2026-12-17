@@ -54,34 +54,35 @@ internal object OttaiDeletedHistory {
  */
 internal class OttaiDatingJournal private constructor(
     private val epochs: ArrayList<Epoch>,
-    private var activationPending: Boolean,
+    private var activationMs: Long,
 ) {
     private class Epoch(val startMs: Long, var fromDataNo: Int, var toDataNo: Int)
 
-    constructor() : this(ArrayList(), false)
+    constructor() : this(ArrayList(), 0L)
 
     /**
-     * An activation was written. Its counter may start over or go on; the first live record stored
-     * after it tells ([settleActivation]), and until then every start stays. True when that changed
-     * the journal.
+     * An activation was written at [atMs]. Its counter may start over or go on; the first live record
+     * stored after it tells ([settleActivation]), and until then every start stays. True when that
+     * changed the journal.
      */
     @Synchronized
-    fun noteActivation(): Boolean {
-        if (activationPending || epochs.isEmpty()) return false
-        activationPending = true
+    fun noteActivation(atMs: Long): Boolean {
+        if (atMs <= 0L || atMs == activationMs || epochs.isEmpty()) return false
+        activationMs = atMs
         return true
     }
 
     /**
-     * [liveDataNo] is the first live record stored since an activation. Below a record already
-     * journaled, the counter started over: the earlier starts dated the old activation's records,
-     * whose numbers the new ones reuse, so they go. True when that changed the journal.
+     * Record [liveDataNo], stored at [liveSampleMs], is the first live record stored since an
+     * activation. Counted from that activation, the counter started over: the earlier starts dated
+     * the old activation's records, whose numbers the new ones reuse, so they go. Counted from an
+     * earlier start, it went on, and they stay. True when that changed the journal.
      */
     @Synchronized
-    fun settleActivation(liveDataNo: Int): Boolean {
-        if (!activationPending) return false
-        activationPending = false
-        if (epochs.any { liveDataNo < it.toDataNo }) epochs.clear()
+    fun settleActivation(liveDataNo: Int, liveSampleMs: Long): Boolean {
+        if (activationMs <= 0L) return false
+        if (liveSampleMs - liveDataNo * MINUTE_MS >= activationMs - ACTIVATION_SLACK_MS) epochs.clear()
+        activationMs = 0L
         return true
     }
 
@@ -136,7 +137,7 @@ internal class OttaiDatingJournal private constructor(
 
     @Synchronized
     fun serialize(): String =
-        (listOfNotNull(ACTIVATION_PENDING.takeIf { activationPending }) + epochs.map { "${it.startMs}:${it.fromDataNo}:${it.toDataNo}" })
+        (listOfNotNull("$ACTIVATION:$activationMs".takeIf { activationMs > 0L }) + epochs.map { "${it.startMs}:${it.fromDataNo}:${it.toDataNo}" })
             .joinToString(";")
 
     companion object {
@@ -144,11 +145,16 @@ internal class OttaiDatingJournal private constructor(
         // Rows keep their time to the millisecond; a second covers a store that keeps seconds.
         private const val TOLERANCE_MS = 1_000L
         internal const val MAX_EPOCHS = 256
-        private const val ACTIVATION_PENDING = "A"
+        // An activation, written as "A:<ms>" (two fields, so an older build drops it as malformed).
+        private const val ACTIVATION = "A"
+        // A restarted counter starts at its activation, give or take the lag of the record that
+        // anchored it. One that went on had a record journaled, so it started at least warmup (ten
+        // minutes) before.
+        private const val ACTIVATION_SLACK_MS = 5 * MINUTE_MS
 
-        /** The journal [serialize] wrote; malformed entries are dropped. */
+        /** The journal [serialize] wrote; malformed entries are dropped (the activation has two fields). */
         fun parse(raw: String?): OttaiDatingJournal = OttaiDatingJournal(
-            raw.orEmpty().split(';').filter { it != ACTIVATION_PENDING }.mapNotNullTo(ArrayList()) { entry ->
+            raw.orEmpty().split(';').mapNotNullTo(ArrayList()) { entry ->
                 val parts = entry.split(':')
                 val startMs = parts.getOrNull(0)?.toLongOrNull()
                 val from = parts.getOrNull(1)?.toIntOrNull()
@@ -156,7 +162,7 @@ internal class OttaiDatingJournal private constructor(
                 if (parts.size != 3 || startMs == null || from == null || to == null || from < 0 || to < from) null
                 else Epoch(startMs, from, to)
             }.let { ArrayList(it.takeLast(MAX_EPOCHS)) },
-            activationPending = raw.orEmpty().split(';').contains(ACTIVATION_PENDING),
+            activationMs = raw.orEmpty().split(';').firstOrNull { it.startsWith("$ACTIVATION:") }?.substringAfter(':')?.toLongOrNull() ?: 0L,
         )
     }
 }
