@@ -141,14 +141,20 @@ class OttaiDeletedReadingsTests {
     }
 
     @Test
-    fun anEndedSensorSettlesAnActivationByItsAnchorAndDiffs() {
+    fun anEndedSensorSettlesAnActivationByItsConfirmedStartAndDiffs() {
         stored = storedEarlier(start, 0 until 40).toLongArray()
         invoke("markActivationCommandSent")
         val restarted = System.currentTimeMillis()
-        // Ended before any live record was stored: its anchor, dated after the activation, shows
-        // the counter restarted, so the old rows are not this counter's 0..39.
+        // Ended before any live record was stored. An anchor from the provisional start assumes
+        // the restart it would have to show: the activation stays pending and nothing is asked.
         streaming(restarted)
         set("commandStatus", 4)
+        invoke("requestRoomBackfillAfterLive", 40, -1, true)
+        assertTrue((get("datingJournal") as OttaiDatingJournal).activationPending())
+        assertTrue(OttaiRecoveryGatt.requests.isEmpty())
+        // A start a live read confirmed after the activation shows the counter restarted, so the
+        // old rows are not this counter's 0..39.
+        set("materials", OttaiRegistry.DeviceMaterials("", "x", "", restarted, "E1.1.4", 0))
         invoke("requestRoomBackfillAfterLive", 40, -1, true)
         assertFalse((get("datingJournal") as OttaiDatingJournal).activationPending())
         assertEquals(0, OttaiRecoveryGatt.requests.firstOrNull()?.first)
