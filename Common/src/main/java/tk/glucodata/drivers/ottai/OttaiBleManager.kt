@@ -289,6 +289,9 @@ class OttaiBleManager(
         // enqueueing it here would spend the ledger's bounded attempts on the wrong problem.
         private const val MAX_LIVE_GAP_RECORDS = 240
         private const val HISTORY_HOLE_MAX_ATTEMPTS = 5
+        // Fresh live frames after which a clock step's probation lapses without its notifies
+        // (moveAnchorByClockStep): about ten minutes of a stream that is only polled.
+        private const val CLOCK_STEP_PROBATION_FRAMES = 10
         private const val HISTORY_HOLE_RETRY_DELAY_MS = 5_000L
         private const val MAX_LIVE_POLL_INTERVAL_MS = 60_000L
         private const val STREAM_ACTIVITY_STALE_MS = 180_000L
@@ -1353,8 +1356,10 @@ class OttaiBleManager(
     // A confirmed clock step found while dating a live record; the anchor moves only once that
     // record has passed every gate, so a refused one leaves no trace.
     private class ClockStepMove(val dataNo: Int, val sampleMs: Long, val clockOffsetMs: Long, val receivedAtMs: Long, val seedLagMs: Long)
-    // Fresh live frames still to come before history is dated from an anchor a clock step moved
-    // with the lag of the record that seeded it (moveAnchorByClockStep).
+    // A clock step moved the anchor with the lag of the record that seeded it: notifies still to
+    // agree with the anchor, and fresh live frames left, before history is dated from it
+    // (moveAnchorByClockStep, noteProbationFrame).
+    @Volatile private var laggedStepNotifiesLeft = 0
     @Volatile private var laggedStepFramesLeft = 0
     @Volatile private var lastBleActivityAtMs = 0L
     // When the sensor last pushed a decodable live frame on its own. Unreadable notifications
@@ -1457,6 +1462,12 @@ class OttaiBleManager(
         if (actStep != ActStep.NONE && actStep != ActStep.DONE) {
             handler.postDelayed(endedHistoryBackfillRunnable, 1_000L)
             return
+        }
+        // No live frame follows on an ended sensor to end a clock step's probation: its history
+        // is dated as the anchor stands.
+        if (historyAwaitsArrivalCheck()) {
+            laggedStepNotifiesLeft = 0
+            resumeDeferredHoleRetry()
         }
         val endExclusive = lastDataNo + 1
         if (endExclusive <= 0) return
@@ -3780,8 +3791,8 @@ class OttaiBleManager(
         )
         rememberAcceptedReading(r, mmol, sampleMs)
         if (live) {
-            if (freshLiveSample && laggedStepFramesLeft > 0) laggedStepFramesLeft--
             correctStreamStartFromArrival(r.record.dataNo, receivedAtMs)
+            if (advancesDataNo && freshLiveSample && historyAwaitsArrivalCheck()) noteProbationFrame(liveNotify, notifyStartMs)
         }
         if (advancesDataNo) noteSeenDataNo(r.record.dataNo)
         // lag = arrival minus sample time: tells a late delivery from a misdated record.
@@ -4380,15 +4391,30 @@ class OttaiBleManager(
         // A seed lag that was a late delivery, not the clock, made the move that much too far;
         // the arrival correction may take it back once records come on time.
         arrivalStartCorrection.allowFurther(step.seedLagMs)
-        // Which it was shows only then: until two fresh frames have had their say, history dated
-        // from this anchor could land in the next record's minute (or, the other way, the last).
-        if (step.seedLagMs > 0L) laggedStepFramesLeft = 2
+        // Which it was shows only then: until it does, history dated from this anchor could land
+        // in the next record's minute (or, the other way, the last).
+        if (step.seedLagMs > 0L) {
+            laggedStepNotifiesLeft = 2
+            laggedStepFramesLeft = CLOCK_STEP_PROBATION_FRAMES
+        }
         // The anchor keeps its phase against the clock, now the stepped one.
         clockStepReanchor.noteAnchorClock(step.clockOffsetMs)
     }
 
     /** The anchor a clock step moved with a seed's lag is still on probation (moveAnchorByClockStep). */
-    private fun historyAwaitsArrivalCheck(): Boolean = laggedStepFramesLeft > 0
+    private fun historyAwaitsArrivalCheck(): Boolean = laggedStepNotifiesLeft > 0
+
+    /**
+     * An advancing fresh live frame during the probation, after the arrival correction has had it.
+     * A notify, pushed as the sensor makes its record, that came no earlier than the anchor dates
+     * it shows the anchor is not late; two end the probation. A late poll shows nothing, so after
+     * [CLOCK_STEP_PROBATION_FRAMES] frames without them it lapses, and history is dated as the
+     * anchor stands.
+     */
+    private fun noteProbationFrame(liveNotify: Boolean, arrivalStartMs: Long) {
+        if (liveNotify && arrivalStartMs >= streamStartTimeMs) laggedStepNotifiesLeft--
+        if (--laggedStepFramesLeft <= 0) laggedStepNotifiesLeft = 0
+    }
 
     /**
      * Lower the stream start once two consecutive accepted live frames show it dates records

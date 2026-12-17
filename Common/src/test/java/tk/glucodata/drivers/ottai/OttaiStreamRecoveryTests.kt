@@ -467,8 +467,8 @@ class OttaiStreamRecoveryTests {
     fun historyWaitsWithoutSpendingAttemptsWhileAClockStepAnchorIsOnProbation() {
         streaming()
         holes() += OttaiBleManager.HistoryHole(100, 130, 0)
-        // A clock step moved the anchor with a seed's lag; two fresh frames have yet to check it.
-        set("laggedStepFramesLeft", 2)
+        // A clock step moved the anchor with a seed's lag; no notify has checked it yet.
+        set("laggedStepNotifiesLeft", 2)
         val window = inFlight(100, 130).apply { mark((100 until 130).toList(), OttaiBleManager.RECORD_DEFERRED) }
 
         invoke("settleHistoryWindow", window)
@@ -477,10 +477,24 @@ class OttaiStreamRecoveryTests {
         assertTrue(OttaiRecoveryGatt.requests.isEmpty())
         assertTrue(get("holeRetryAwaitsJudgement") as Boolean)
 
-        set("laggedStepFramesLeft", 0)
+        set("laggedStepNotifiesLeft", 0)
         invoke("resumeDeferredHoleRetry")
         invoke("retryNextHistoryHole")
         assertEquals(listOf(100 to 30), OttaiRecoveryGatt.requests)
+    }
+
+    @Test
+    fun anEndedSensorDatesTheHistoryAClockStepProbationHeld() {
+        streaming()
+        set("commandStatus", 4)
+        set("lastDataNo", 140)
+        holes() += OttaiBleManager.HistoryHole(100, 130, 0)
+        set("laggedStepNotifiesLeft", 2)
+        set("holeRetryAwaitsJudgement", true)
+        // No live frame will come to end the probation; the final backfill dates as the anchor stands.
+        invoke("runEndedHistoryBackfill")
+        assertFalse(invoke("historyAwaitsArrivalCheck") as Boolean)
+        assertFalse(get("holeRetryAwaitsJudgement") as Boolean)
     }
 
     @Test
