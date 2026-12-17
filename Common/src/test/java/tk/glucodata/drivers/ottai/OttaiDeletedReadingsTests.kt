@@ -257,6 +257,26 @@ class OttaiDeletedReadingsTests {
     }
 
     @Test
+    fun aCounterThatWentOnMapsNothingThroughTheProvisionalStart() {
+        // Rows of this activation, started 100 minutes ago; 30..34 never stored.
+        val old = (System.currentTimeMillis() / minute - 100) * minute
+        val rows = storedEarlier(old, 0 until 40)
+        stored = rows.filterIndexed { n, _ -> n !in 30..34 }.toLongArray()
+        invoke("markActivationCommandSent")
+        // A hole retry before the first live record dates 30..34 from the provisional start.
+        val provisional = System.currentTimeMillis()
+        stored += store(provisional, 30..34)
+        // The counter went on: its first live record (past the activation's warmup however it is
+        // judged) settles the activation, and the rows the provisional start dated hold no record.
+        val live = ((provisional - old) / minute).toInt() + 11
+        storeLive(old, live)
+        assertFalse((get("datingJournal") as OttaiDatingJournal).activationPending())
+        streaming(old)
+        invoke("requestRoomBackfillAfterLive", live + 1, -1, true)
+        assertEquals(30, OttaiRecoveryGatt.requests.firstOrNull()?.first)
+    }
+
+    @Test
     fun anActivationIsSettledByTheFirstLiveRecordEvenAfterARestartOfTheApp() {
         val activation = start + 25 * minute
         val journal = { OttaiDatingJournal().apply { for (n in 0..20) note(n, start + n * minute) } }

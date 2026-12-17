@@ -78,13 +78,15 @@ internal class OttaiDatingJournal private constructor(
      * activation. Counted from that activation, the counter started over: the starts before it
      * dated the old activation's records, whose numbers the new ones reuse, so they go (history
      * of the new counter stored meanwhile keeps its own). Counted from an earlier start, it went
-     * on, and they stay. True when that changed the journal.
+     * on: those stay, and the starts after the activation go, since only the provisional start
+     * (activation time) dated records then. True when that changed the journal.
      */
     @Synchronized
     fun settleActivation(liveDataNo: Int, liveSampleMs: Long): Boolean {
         if (activationMs <= 0L) return false
         val sinceMs = activationMs - ACTIVATION_SLACK_MS
-        if (liveSampleMs - liveDataNo * MINUTE_MS >= sinceMs) epochs.removeAll { it.startMs < sinceMs }
+        val restarted = liveSampleMs - liveDataNo * MINUTE_MS >= sinceMs
+        epochs.removeAll { (it.startMs < sinceMs) == restarted }
         activationMs = 0L
         return true
     }
