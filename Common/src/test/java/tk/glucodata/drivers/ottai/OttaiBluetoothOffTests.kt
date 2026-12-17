@@ -68,7 +68,9 @@ class OttaiBluetoothOffTests {
         assertTrue(manager.connectDevice(0L))
         assertFalse(get("activationCandidateDiscoveryPending") as Boolean)
         assertEquals("IDLE", get("phase").toString())
-        // Setup shows what it waits for.
+        // Setup shows what it waits for, also after a reconnect (a loss alarm's) marked a loss of signal.
+        assertEquals(Applic.app.getString(R.string.status_bluetooth_off), manager.getDetailedBleStatus())
+        manager.reconnect(System.currentTimeMillis())
         assertEquals(Applic.app.getString(R.string.status_bluetooth_off), manager.getDetailedBleStatus())
         val retry = get("reconnectRunnable") as Runnable
         assertTrue((get("handler") as Handler).hasCallbacks(retry))
