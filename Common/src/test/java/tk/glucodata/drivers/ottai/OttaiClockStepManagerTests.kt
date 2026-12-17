@@ -50,7 +50,7 @@ class OttaiClockStepManagerTests {
         val step = 3_600_000L
         assertFalse(bool(emit(101, start + 101 * minute + 4_000L + step, step)!!, "publishCurrent"))
         assertEquals(start, get("streamStartTimeMs"))
-        // Dated on the old clock, 101 is not read back as history before the step is confirmed.
+        // Dated on the old clock, 101 is neither stored nor read back as history.
         assertEquals("", holes())
         val arrival = start + 102 * minute + 4_000L + step
         val second = emit(102, arrival, step)!!
@@ -59,9 +59,10 @@ class OttaiClockStepManagerTests {
         assertTrue(bool(second, "publishCurrent"))
         assertTrue(bool(second, "persist"))
         assertEquals(start + step, get("streamStartTimeMs"))
-        // History now dates on the new clock too, and reads back the record the step held.
+        // History now dates on the new clock too. The record the step held is not read back: the
+        // moved anchor can still carry the lag of the record that seeded it.
         assertEquals(start + step + 100 * minute, invoke("resolveSampleTimeMs", reading(100), false, 0L))
-        assertEquals(hole(101, 102), holes())
+        assertEquals("", holes())
     }
 
     @Test
@@ -74,8 +75,6 @@ class OttaiClockStepManagerTests {
         assertTrue(bool(first, "publishCurrent"))
         assertTrue(bool(first, "persist"))
         assertEquals(start + step, get("streamStartTimeMs"))
-        // Warmup records held by the step are not read back for history to refuse again.
-        assertEquals("", holes())
     }
 
     @Test
@@ -148,8 +147,8 @@ class OttaiClockStepManagerTests {
         val resumed = emit(2882, start + 2882 * minute + 4_000L)!!
         assertEquals(start + 2882 * minute, long(resumed, "sampleMs"))
         assertTrue(bool(resumed, "publishCurrent"))
-        // History reads 2881 back on the corrected anchor.
-        assertEquals(hole(2881, 2882), holes())
+        // 2881, held by the step, is not read back (see liveResumesAfterAForwardClockStepOnceTwoCountersAgree).
+        assertEquals("", holes())
     }
 
     @Test

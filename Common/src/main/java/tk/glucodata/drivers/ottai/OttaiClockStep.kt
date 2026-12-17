@@ -53,14 +53,12 @@ internal object OttaiClockStep {
         /**
          * A live record off the anchor by the clock step [stepMs]; [confirmed] once two counters
          * agree. [seedLagMs] of it is the lag of the record that set the anchor, not clock.
-         * [heldFromDataNo] is the first record the step has held off the anchor.
          */
-        class Step(val stepMs: Long, val confirmed: Boolean, val seedLagMs: Long, val heldFromDataNo: Int)
+        class Step(val stepMs: Long, val confirmed: Boolean, val seedLagMs: Long)
 
         private var pendingStartMs = 0L
         private var pendingDataNo = -1
         private var pendingReceivedAtMs = 0L
-        private var heldFromDataNo = -1
         // Wall-clock offset (wall clock minus elapsedRealtime) at which the anchor dates a record
         // at its arrival, plus the network-time nudges since; unknown until an anchor is set.
         private var anchorClockOffsetMs = Long.MIN_VALUE
@@ -79,7 +77,6 @@ internal object OttaiClockStep {
             anchorClockOffsetMs = clockOffsetMs - lagMs
             lastOnAnchorOffsetMs = clockOffsetMs
             seedLagMs = lagMs
-            heldFromDataNo = -1
         }
 
         /**
@@ -116,9 +113,7 @@ internal object OttaiClockStep {
             pendingStartMs = impliedStartMs
             pendingDataNo = dataNo
             pendingReceivedAtMs = receivedAtMs
-            if (!stepped) return null
-            if (heldFromDataNo < 0) heldFromDataNo = dataNo
-            return Step(stepMs!!, confirmed = agrees, seedLagMs, heldFromDataNo)
+            return if (stepped) Step(stepMs!!, confirmed = agrees, seedLagMs) else null
         }
 
         @Synchronized
@@ -126,7 +121,6 @@ internal object OttaiClockStep {
             pendingStartMs = 0L
             pendingDataNo = -1
             pendingReceivedAtMs = 0L
-            heldFromDataNo = -1
         }
     }
 }

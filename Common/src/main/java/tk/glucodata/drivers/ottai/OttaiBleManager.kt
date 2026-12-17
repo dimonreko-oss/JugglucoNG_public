@@ -1352,9 +1352,7 @@ class OttaiBleManager(
     @Volatile private var datingJournal = OttaiDatingJournal()
     // A confirmed clock step found while dating a live record; the anchor moves only once that
     // record has passed every gate, so a refused one leaves no trace.
-    private class ClockStepMove(
-        val dataNo: Int, val sampleMs: Long, val clockOffsetMs: Long, val receivedAtMs: Long, val seedLagMs: Long, val heldFromDataNo: Int,
-    )
+    private class ClockStepMove(val dataNo: Int, val sampleMs: Long, val clockOffsetMs: Long, val receivedAtMs: Long, val seedLagMs: Long)
     @Volatile private var lastBleActivityAtMs = 0L
     // When the sensor last pushed a decodable live frame on its own. Unreadable notifications
     // must leave the safety-net poll running so a larger live read can repair the record width.
@@ -4310,7 +4308,7 @@ class OttaiBleManager(
                     "after a ${step.stepMs / 1000L}s clock step")
                 // Moved by the step alone, a record delivered late keeps its own time.
                 val sampleMs = anchoredMs + step.stepMs
-                onClockStep?.invoke(ClockStepMove(r.record.dataNo, sampleMs, clockOffsetMs, receivedAtMs, step.seedLagMs, step.heldFromDataNo))
+                onClockStep?.invoke(ClockStepMove(r.record.dataNo, sampleMs, clockOffsetMs, receivedAtMs, step.seedLagMs))
                 return minOf(sampleMs, receivedAtMs)
             }
             if (step != null) onStepHeld?.invoke()
@@ -4375,13 +4373,6 @@ class OttaiBleManager(
         arrivalStartCorrection.allowFurther(step.seedLagMs)
         // The anchor keeps its phase against the clock, now the stepped one.
         clockStepReanchor.noteAnchorClock(step.clockOffsetMs)
-        // The records the step held back were dated on the old clock and not stored, or were
-        // refused: history reads them again on the moved anchor. Warmup records it would refuse.
-        val heldFrom = (step.heldFromDataNo until step.dataNo).firstOrNull { it >= 0 && !OttaiConstants.isWarmupRecord(it) }
-        if (heldFrom != null) {
-            addHistoryHole(heldFrom, step.dataNo)
-            scheduleHoleRetry()
-        }
     }
 
     /**
