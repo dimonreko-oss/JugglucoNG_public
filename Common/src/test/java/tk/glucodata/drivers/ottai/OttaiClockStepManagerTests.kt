@@ -260,6 +260,42 @@ class OttaiClockStepManagerTests {
     }
 
     @Test
+    fun historyAfterAStepFromALateSeedWaitsForTheArrivalCorrection() {
+        // The first live frame was a poll read 50 s after its record: the sensor's time seeds it.
+        emit(100, start + 100 * minute + 50_000L)
+        emit(101, start + 101 * minute + 4_000L)
+        val step = 3_600_000L
+        emit(102, start + 102 * minute + 4_000L + step, step)
+        emit(103, start + 103 * minute + 4_000L + step, step)
+        // Moved with the seed's lag: dated now, a history record would land in the next one's minute.
+        assertEquals(start + step + 50_000L, get("streamStartTimeMs"))
+        assertFalse(invoke("canJudgeHistory") as Boolean)
+        assertEquals(0L, invoke("resolveSampleTimeMs", reading(90), false, 0L))
+        // The next fresh frame lets the arrival correction take the lag back; history is dated again.
+        emit(104, start + 104 * minute + 4_000L + step, step)
+        assertEquals(start + step + 4_000L, get("streamStartTimeMs"))
+        assertTrue(invoke("canJudgeHistory") as Boolean)
+        assertEquals(start + step + 4_000L + 90 * minute, invoke("resolveSampleTimeMs", reading(90), false, 0L))
+    }
+
+    @Test
+    fun historyAfterAStepFromASeedOnAWrongClockWaitsOnlyForTwoFreshFrames() {
+        // The phone ran 96 s fast when the sensor's own time seeded the anchor; network time fixed it.
+        emit(100, start + 100 * minute + 100_000L)
+        emit(101, start + 101 * minute + 4_000L, -96_000L)
+        val step = 3_504_000L
+        emit(102, start + 102 * minute + 4_000L + 3_600_000L, step)
+        val arrival = start + 103 * minute + 4_000L + 3_600_000L
+        emit(103, arrival, step)
+        assertEquals(arrival - 103 * minute, get("streamStartTimeMs"))
+        assertFalse(invoke("canJudgeHistory") as Boolean)
+        // The anchor was right: the next fresh frame leaves it, and ends the wait.
+        emit(104, start + 104 * minute + 4_000L + 3_600_000L, step)
+        assertEquals(arrival - 103 * minute, get("streamStartTimeMs"))
+        assertTrue(invoke("canJudgeHistory") as Boolean)
+    }
+
+    @Test
     fun aStalledBurstAfterALateSeedAndAStepEndsOnTheOnTimeRecords() {
         // The first live frame was a poll read 55 s after its record: the sensor's time seeds it.
         emit(100, start + 100 * minute + 55_000L)

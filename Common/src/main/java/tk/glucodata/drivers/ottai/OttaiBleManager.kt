@@ -1353,6 +1353,9 @@ class OttaiBleManager(
     // A confirmed clock step found while dating a live record; the anchor moves only once that
     // record has passed every gate, so a refused one leaves no trace.
     private class ClockStepMove(val dataNo: Int, val sampleMs: Long, val clockOffsetMs: Long, val receivedAtMs: Long, val seedLagMs: Long)
+    // Fresh live frames still to come before history is dated from an anchor a clock step moved
+    // with the lag of the record that seeded it (moveAnchorByClockStep).
+    @Volatile private var laggedStepFramesLeft = 0
     @Volatile private var lastBleActivityAtMs = 0L
     // When the sensor last pushed a decodable live frame on its own. Unreadable notifications
     // must leave the safety-net poll running so a larger live read can repair the record width.
@@ -3299,8 +3302,8 @@ class OttaiBleManager(
 
     /**
      * Start instant that may be trusted before a live anchor exists — deliberately narrower than
-     * [effectiveActiveTimeMs]. It drives the warmup countdown shown to the user, and through
-     * [hasTrustedHistoryStart] whether history may be dated and the initial backfill run.
+     * [effectiveActiveTimeMs]. It drives the warmup countdown shown to the user and the initial
+     * backfill's age check, and serves wherever a start must be trusted without a live anchor.
      * Withholding warmup readings goes by the record's counter ([OttaiConstants.isWarmupRecord]).
      *
      * It refuses provisionalActiveTimeMs and streamStartTimeMs because both can be derived from
@@ -3776,7 +3779,10 @@ class OttaiBleManager(
             },
         )
         rememberAcceptedReading(r, mmol, sampleMs)
-        if (live) correctStreamStartFromArrival(r.record.dataNo, receivedAtMs)
+        if (live) {
+            if (freshLiveSample && laggedStepFramesLeft > 0) laggedStepFramesLeft--
+            correctStreamStartFromArrival(r.record.dataNo, receivedAtMs)
+        }
         if (advancesDataNo) noteSeenDataNo(r.record.dataNo)
         // lag = arrival minus sample time: tells a late delivery from a misdated record.
         Log.i(TAG, "BG dataNo=${r.record.dataNo} mmol=%.2f mgdl=%.0f raw=%d T=%.1f lag=%ds".format(
@@ -4317,6 +4323,8 @@ class OttaiBleManager(
             // the next record's time once the anchor has moved.
             if (step != null && step.stepMs < 0L) return minOf(anchoredMs + step.stepMs, receivedAtMs)
         }
+        // History waits, on the ledger, while a clock step's anchor is on probation.
+        if (!live && historyAwaitsArrivalCheck()) return 0L
         // History estimates cannot own live dating, even when cloud materials contain a start.
         // Once a live anchor exists, keep it stable across re-reads. Independent counters can
         // still corroborate activation without reseeding/rejuvenating the same polled sample.
@@ -4372,6 +4380,9 @@ class OttaiBleManager(
         // A seed lag that was a late delivery, not the clock, made the move that much too far;
         // the arrival correction may take it back once records come on time.
         arrivalStartCorrection.allowFurther(step.seedLagMs)
+        // Which it was shows only then: until two fresh frames have had their say, history dated
+        // from this anchor could land in the next record's minute (or, the other way, the last).
+        if (step.seedLagMs > 0L) laggedStepFramesLeft = 2
         // The anchor keeps its phase against the clock, now the stepped one.
         clockStepReanchor.noteAnchorClock(step.clockOffsetMs)
     }
@@ -5418,7 +5429,10 @@ class OttaiBleManager(
      * failing that, from the activation start, but only from a trusted one (hasTrustedHistoryStart).
      */
     private fun canJudgeHistory(): Boolean =
-        materials.method.isNotBlank() && hasTrustedHistoryStart()
+        materials.method.isNotBlank() && hasTrustedHistoryStart() && !historyAwaitsArrivalCheck()
+
+    /** The anchor a clock step moved with a seed's lag is still on probation (moveAnchorByClockStep). */
+    private fun historyAwaitsArrivalCheck(): Boolean = laggedStepFramesLeft > 0
 
     /**
      * Whether history can be dated: a stream anchor, or a start that is confirmed or this
