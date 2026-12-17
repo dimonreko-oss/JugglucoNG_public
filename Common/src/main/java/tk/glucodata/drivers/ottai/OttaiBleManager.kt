@@ -3785,8 +3785,9 @@ class OttaiBleManager(
             (freshLiveSample && sampleMs > currentDecision.previousDisplayedHighWaterMs)
         if (live && advancesDataNo && !freshLiveSample && !stepHeld && batchIndex == batch.lastIndex) {
             // Too late to be dated from its arrival, so not stored here: history stores it at its
-            // anchored date. (The live gap covers the older records of its frame; a record a clock
-            // step holds back waits for the move.)
+            // anchored date. (The live gap covers the older records of its frame. A record a clock
+            // step holds is not read back now: the moved anchor can still carry the lag of the record
+            // that seeded it. The next connection's history diff fetches it.)
             addHistoryHole(r.record.dataNo, r.record.dataNo + 1)
             scheduleHoleRetry()
         }
