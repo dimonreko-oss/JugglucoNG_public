@@ -443,21 +443,6 @@ class OttaiStreamRecoveryTests {
     }
 
     @Test
-    fun aLoneRecordIsAskedForWithTheOneBeforeIt() {
-        streaming()
-        holes() += OttaiBleManager.HistoryHole(50, 51, 0)
-        invoke("retryNextHistoryHole")
-        // Two records let a 9-byte frame show its width; the first record has nothing before it.
-        assertEquals(listOf(49 to 2), OttaiRecoveryGatt.requests)
-        OttaiRecoveryGatt.requests.clear()
-        OttaiBleManager::class.java.getDeclaredField("historyWindow").apply { isAccessible = true }.set(manager, null)
-        holes().clear()
-        holes() += OttaiBleManager.HistoryHole(0, 1, 0)
-        invoke("retryNextHistoryHole")
-        assertEquals(listOf(0 to 1), OttaiRecoveryGatt.requests)
-    }
-
-    @Test
     fun unjudgedHistoryWaitsForALiveReadingWithoutSpendingAttempts() {
         streaming()
         holes() += OttaiBleManager.HistoryHole(100, 130, 0)

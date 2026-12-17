@@ -5128,9 +5128,6 @@ class OttaiBleManager(
 
     private fun requestHistoryRange(reason: String, start: Int, count: Int): Boolean = synchronized(historyChainLock) {
         if (start < 0 || count <= 0) return false
-        // A lone record of a 9-byte sensor cannot show the width it was cut at; with the record
-        // before it, the frame shows it by its own temperatures (see framingShown).
-        if (count == 1 && start > 0) return requestHistoryRange(reason, start - 1, 2)
         if (count > MAX_HISTORY_REQUEST_RECORDS) {
             Log.w(TAG, "history request too large reason=$reason start=$start count=$count")
             return false
