@@ -75,17 +75,23 @@ internal class OttaiDatingJournal private constructor(
 
     /**
      * Record [liveDataNo], stored at [liveSampleMs], is the first live record stored since an
-     * activation. Counted from that activation, the counter started over: the earlier starts dated
-     * the old activation's records, whose numbers the new ones reuse, so they go. Counted from an
-     * earlier start, it went on, and they stay. True when that changed the journal.
+     * activation. Counted from that activation, the counter started over: the starts before it
+     * dated the old activation's records, whose numbers the new ones reuse, so they go (history
+     * of the new counter stored meanwhile keeps its own). Counted from an earlier start, it went
+     * on, and they stay. True when that changed the journal.
      */
     @Synchronized
     fun settleActivation(liveDataNo: Int, liveSampleMs: Long): Boolean {
         if (activationMs <= 0L) return false
-        if (liveSampleMs - liveDataNo * MINUTE_MS >= activationMs - ACTIVATION_SLACK_MS) epochs.clear()
+        val sinceMs = activationMs - ACTIVATION_SLACK_MS
+        if (liveSampleMs - liveDataNo * MINUTE_MS >= sinceMs) epochs.removeAll { it.startMs < sinceMs }
         activationMs = 0L
         return true
     }
+
+    /** An activation waits for its first live record: until then the starts may be another counter's. */
+    @Synchronized
+    fun activationPending(): Boolean = activationMs > 0L
 
     /** Note that record [dataNo] was stored at [sampleMs]; true when that changed the journal. */
     @Synchronized

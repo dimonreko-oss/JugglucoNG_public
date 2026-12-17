@@ -123,6 +123,24 @@ class OttaiDeletedReadingsTests {
     }
 
     @Test
+    fun aDiffWaitsForTheFirstLiveRecordAfterAnActivation() {
+        // Rows of the activation before; this one restarted the counter.
+        stored = storedEarlier(start, 0 until 40).toLongArray()
+        invoke("markActivationCommandSent")
+        val restarted = System.currentTimeMillis()
+        streaming(restarted)
+        invoke("requestRoomBackfillAfterLive", 40, -1, true)
+        // The old rows would count as this counter's 0..39: nothing is asked for, nor settled.
+        assertTrue(OttaiRecoveryGatt.requests.isEmpty())
+        assertFalse(get("roomBackfillChecked") as Boolean)
+        assertTrue(get("historyDiffRetryPending") as Boolean)
+        // The first live record shows the restart; the diff then asks for this counter's records.
+        storeLive(restarted, 41)
+        invoke("requestRoomBackfillAfterLive", 41, -1, true)
+        assertEquals(0, OttaiRecoveryGatt.requests.firstOrNull()?.first)
+    }
+
+    @Test
     fun clearedHistoryIsNotDownloadedAgainAfterTheAnchorMoves() {
         deleted = storedEarlier(start + 20_000L, 0 until 22).toLongArray()
         streaming(start + 60_000L)
@@ -191,8 +209,9 @@ class OttaiDeletedReadingsTests {
         deleted = longArrayOf(start + 12 * minute)
         // Activated again (the driver reads the real clock); the counter restarted, as its first live
         // record shows: record 12 of this activation is a new reading.
-        val restarted = System.currentTimeMillis()
         invoke("markActivationCommandSent")
+        // The counter starts once the activation is acknowledged.
+        val restarted = System.currentTimeMillis()
         // A history chunk of the old records, stored after the activation was written, tells nothing.
         store(start, 13..14)
         // Past warmup however it is judged (by the counter or by the clock from the activation).
@@ -232,6 +251,11 @@ class OttaiDeletedReadingsTests {
         // Counted from the old start: it went on.
         assertTrue(counting.settleActivation(26, start + 26 * minute + 4_000L))
         assertEquals(12, counting.dataNoOf(start + 12 * minute))
+        // History of the restarted counter, stored before its first live record, keeps its start.
+        val meanwhile = journal().apply { noteActivation(activation); note(15, activation + 15 * minute) }
+        assertTrue(meanwhile.settleActivation(30, activation + 30 * minute + 4_000L))
+        assertEquals(15, meanwhile.dataNoOf(activation + 15 * minute))
+        assertNull(meanwhile.dataNoOf(start + 12 * minute))
         // Activated again during warmup (the second one left the counter going): the restart at the
         // first still shows.
         val twice = journal().apply { assertTrue(noteActivation(activation)); assertFalse(noteActivation(activation + 8 * minute)) }

@@ -1342,14 +1342,14 @@ class OttaiBleManager(
     private val acceptedLiveSampleTimes = object : LinkedHashMap<Int, Long>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Long>?): Boolean = size > 64
     }
+    // Which start dated each stored row, so a deleted one is matched to its record (OttaiDeletedHistory).
+    @Volatile private var datingJournal = OttaiDatingJournal()
     // First reliable activation start seen this session, held until a second one corroborates it.
     @Volatile private var pendingConfirmedStartMs = 0L
     @Volatile private var pendingConfirmedDataNo = -1
     // Corrects a stream start that dates live records after they arrive; fed accepted frames only.
     private val arrivalStartCorrection = OttaiArrivalStartCorrection()
     private val clockStepReanchor = OttaiClockStep.Reanchor()
-    // Which start dated each stored row, so a deleted one is matched to its record (OttaiDeletedHistory).
-    @Volatile private var datingJournal = OttaiDatingJournal()
     // A confirmed clock step found while dating a live record; the anchor moves only once that
     // record has passed every gate, so a refused one leaves no trace.
     private class ClockStepMove(val dataNo: Int, val sampleMs: Long, val clockOffsetMs: Long, val receivedAtMs: Long, val seedLagMs: Long)
@@ -3308,7 +3308,7 @@ class OttaiBleManager(
      *
      * It refuses provisionalActiveTimeMs and streamStartTimeMs because both can be derived from
      * the cgm-info 0x0477 sliding window, which for a sensor the vendor app activated days ago
-     * always reads "just now"; history dated from those lands hours or days off. The fallback is
+     * always reads "just now"; anything timed or dated from those is hours or days off. The fallback is
      * the instant this session itself wrote the activation
      * command, which is the only trustworthy start available in the first ~80 s after our own
      * activation — materials.activeTimeMs is not confirmed until the live anchor corroborates it
@@ -5031,6 +5031,13 @@ class OttaiBleManager(
             )
         }
         // From here on the diff owns recovery for this payload — see BackfillOutcome.
+        if (datingJournal.activationPending()) {
+            // The journal may map the old activation's rows onto this counter's numbers until the
+            // first live record settles it; the live path diffs right after that store.
+            historyDiffRetryPending = true
+            Log.w(TAG, "history diff waits for the first live record after an activation live=$liveDataNo")
+            return BackfillOutcome(issued = false, diffOwnsRecovery = true)
+        }
         val startMs = streamStartTimeMs.takeIf { it > 0L } ?: run {
             historyDiffRetryPending = true
             Log.w(TAG, "history diff missing stream anchor — deferring backfill live=$liveDataNo")
