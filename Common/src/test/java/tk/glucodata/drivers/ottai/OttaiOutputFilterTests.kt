@@ -166,6 +166,21 @@ class OttaiOutputFilterTests {
     }
 
     @Test
+    fun temperatureContinuity_allowsThreeDegreesAStepInAShortFrame() {
+        val at = { temps: List<Double> -> temps.map { record(temp = it) } }
+        assertFalse(OttaiOutputFilter.isTemperatureContinuous(at(listOf(30.0))))
+        assertTrue(OttaiOutputFilter.isTemperatureContinuous(at(listOf(30.0, 27.0, 24.0, 21.0))))
+        assertFalse(OttaiOutputFilter.isTemperatureContinuous(at(listOf(30.0, 27.0, 23.99, 21.0))))
+    }
+
+    @Test
+    fun temperatureContinuity_allowsTenDegreesAStepInALongFrame() {
+        val at = { temps: List<Double> -> temps.map { record(temp = it) } }
+        assertTrue(OttaiOutputFilter.isTemperatureContinuous(at(listOf(30.0, 20.0, 13.0, 9.0, 9.0))))
+        assertFalse(OttaiOutputFilter.isTemperatureContinuous(at(listOf(30.0, 19.99, 13.0, 9.0, 9.0))))
+    }
+
+    @Test
     fun misframedFrame_ignoresFramesTooSmallToJudge() {
         assertFalse(OttaiOutputFilter.isMisframedFrame(frame(total = 7, good = 0)))
         assertFalse(OttaiOutputFilter.isMisframedFrame(emptyList()))

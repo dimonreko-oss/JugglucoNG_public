@@ -52,11 +52,20 @@ object OttaiOutputFilter {
      */
     const val MAX_TEMPERATURE_STEP_C = 3.0
 
+    /**
+     * The step allowed in a frame of [LONG_FRAME_SLOTS] slots or more. Skin can cool faster than
+     * 3 C a minute (cold water); cut at the wrong width, a frame that long scatters at nearly
+     * every slot, so none of 3000 simulated wrong cuts of 5 or more slots stayed within 10 C,
+     * while two to four slots can line up by chance.
+     */
+    const val MAX_LONG_FRAME_TEMPERATURE_STEP_C = 10.0
+    const val LONG_FRAME_SLOTS = 5
+
     /** True when [records], padding left out, read as one slowly changing temperature. */
-    fun isTemperatureContinuous(records: List<OttaiRecord>): Boolean =
-        records.size >= 2 && records.zipWithNext().all { (a, b) ->
-            abs(a.temperatureC - b.temperatureC) <= MAX_TEMPERATURE_STEP_C
-        }
+    fun isTemperatureContinuous(records: List<OttaiRecord>): Boolean {
+        val maxStepC = if (records.size >= LONG_FRAME_SLOTS) MAX_LONG_FRAME_TEMPERATURE_STEP_C else MAX_TEMPERATURE_STEP_C
+        return records.size >= 2 && records.zipWithNext().all { (a, b) -> abs(a.temperatureC - b.temperatureC) <= maxStepC }
+    }
 
     /**
      * True when a history frame is almost certainly decoded at the wrong record width.

@@ -106,9 +106,10 @@ class OttaiDeletedReadingsTests {
         stored = rows.filterIndexed { n, _ -> n != 12 && n != 15 }.toLongArray()
         streaming(anchorMs + moveMs)
         invoke("requestRoomBackfillAfterLive", 22, -1, true)
-        assertEquals(listOf(15 to 1), OttaiRecoveryGatt.requests)
+        // Record 15 alone, asked for with the stored record before it so the frame shows its width.
+        assertEquals(listOf(14 to 2), OttaiRecoveryGatt.requests)
         // Nothing else is put on the ledger for later.
-        assertEquals("HistoryHole(start=15, endExclusive=16, attempts=0)", (get("historyHoles") as Collection<*>).joinToString())
+        assertEquals("HistoryHole(start=14, endExclusive=16, attempts=0)", (get("historyHoles") as Collection<*>).joinToString())
     }
 
     @Test
